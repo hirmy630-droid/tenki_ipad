@@ -4,7 +4,7 @@
      Service Workerでは扱わず、常にネットワークから取得する（アプリ側にキャッシュ機能あり）
    - 更新時は新しいService Workerへ即時切り替えし、古いキャッシュを削除する
 */
-const CACHE_NAME = 'wn-ipad-pwa-v20261112-92';
+const CACHE_NAME = 'wn-ipad-pwa-v20261112-93';
 const CORE_FILES = ['./', './index.html', './manifest.json'];
 const ICON_FILES = ['./icon-180.png', './icon-192.png', './icon-512.png'];
 
@@ -34,19 +34,22 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   if (req.mode === 'navigate') {
-    // 画面遷移はネットワーク優先（常に最新版を取得し、失敗時のみキャッシュ）
-    event.respondWith((async () => {
-      try {
-        const fresh = await fetch(req);
+    // キャッシュ優先：まずキャッシュを返してすぐ開き、裏で最新版を取り直して
+    // 次回起動に備える（アプリ更新の反映は次に開いたとき。天気データは常に最新取得）
+    const network = (async () => {
+      const fresh = await fetch('./index.html', { cache: 'no-store' });
+      if (fresh.ok) {
         const cache = await caches.open(CACHE_NAME);
-        cache.put('./index.html', fresh.clone());
-        return fresh;
-      } catch (e) {
-        const cache = await caches.open(CACHE_NAME);
-        const cached = await cache.match('./index.html');
-        if (cached) return cached;
-        throw e;
+        await cache.put('./index.html', fresh.clone());
       }
+      return fresh;
+    })();
+    event.waitUntil(network.catch(() => {}));
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      const cached = await cache.match('./index.html');
+      if (cached) return cached;
+      return network;
     })());
     return;
   }
